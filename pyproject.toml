@@ -1,0 +1,30 @@
+[project]
+name = "namedpipe-lsl"
+version = "0.1.0"
+description = "Named Pipe spike acquisition and LSL relay"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "numpy>=1.26,<3",
+    "protobuf>=5.28.2,<8",
+    "pylsl>=1.16,<2",
+    "pyside6>=6.7,<7",
+    "pywin32>=306; sys_platform == 'win32'",
+]
+
+[project.scripts]
+namedpipe-lsl = "namedpipe_lsl.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[[tool.uv.index]]
+name = "tsinghua"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

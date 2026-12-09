@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package data_message;
+
+// Direct NeuralinsightCLI local IPC, separate from the DataHub envelope.
+// Framing: uint32 little-endian payload byte length, then this protobuf.
+// Maximum payload: 1 MiB. One local reader; reconnection starts with fresh data.
+message ImplantDecoderFrame {
+  enum Mode {
+    MODE_UNSET = 0;
+    SPIKES = 1;
+    WAVEFORM = 2;
+    LFP = 3;
+    SENSORS = 4;
+  }
+  enum SampleFormat {
+    FORMAT_UNSET = 0;
+    UINT8 = 1;
+    INT16_LE = 2;
+  }
+  uint32 schema_version = 1; // 1
+  Mode mode = 2;
+  string profile_id = 3;
+  string profile_sha256 = 4;
+  uint64 sequence = 5; // producer sequence, includes frames dropped locally
+  uint64 host_monotonic_ns = 6; // SDK host steady clock, not UTC
+  uint64 device_timestamp_100us = 7; // absent for Sensors; device clock may wrap
+  repeated uint32 channels = 8; // ONE-BASED 1..1024, in payload order
+  SampleFormat sample_format = 9;
+  bytes samples = 10; // spikes: one UINT8 count/channel; LFP: channel-major INT16_LE
+  uint32 samples_per_channel = 11;
+  uint64 sdk_sequence = 12; // SDK batch sequence or telemetry event sequence
+  uint64 sdk_dropped_batches = 13; // cumulative SDK batch queue drops
+  uint64 pipe_dropped_frames = 14; // disconnected/slow reader/queue overflow
+  uint64 sdk_dropped_events = 15; // SDK-reported callback queue drops
+  uint64 host_dropped_events = 16; // host callback copy/queue drops
+  uint64 channel_mapping_generation = 17;
+  uint32 waveform_count = 18;
+  uint32 waveform_samples_per_block = 19;
+  uint32 waveform_block_count = 20; // waveform_1, waveform_2, noise, in this order
+  message Sensors {
+    uint32 valid_mask = 1; // bits 0..5 correspond to fields 2..7
+    bool fpga_power_on = 2;
+    double intracranial_temperature_celsius = 3;
+    double intracranial_oxygen_pressure_mmhg = 4;
+    double implant_temperature_celsius = 5;
+    double implant_moisture_ppmv = 6;
+    double implant_power_mw = 7;
+  }
+  Sensors sensors = 21;
+}
