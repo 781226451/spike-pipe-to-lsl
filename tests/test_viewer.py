@@ -39,6 +39,55 @@ def test_heatmap_and_legend_share_a_light_to_dark_scale():
     assert image.pixelColor(2, 0) == image.pixelColor(1, 1) == high
 
 
+def test_discovery_checkbox_saves_scope_and_preserves_other_settings(monkeypatch, tmp_path):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("QT_QUICK_BACKEND", "software")
+    monkeypatch.delenv("LSLAPICFG", raising=False)
+    monkeypatch.chdir(tmp_path)
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    from namedpipe_lsl.ui import load_viewer
+
+    config = tmp_path / "lsl_api.cfg"
+    original = b"; lab config\r\n[multicast]\r\nResolveScope = link\r\n[lab]\r\nSessionID = test-lab\r\n"
+    config.write_bytes(original)
+    app = QGuiApplication.instance() or QGuiApplication([])
+    engine, controller = load_viewer()
+    window = engine.rootObjects()[0]
+
+    checkbox = window.findChild(QQuickItem, "localDiscoveryCheck")
+
+    def click():
+        point = checkbox.mapToScene(QPointF(checkbox.width() / 2, checkbox.height() / 2))
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point.toPoint())
+        app.processEvents()
+
+    try:
+        app.processEvents()
+        assert checkbox.property("checked")
+        click()
+        assert not checkbox.property("checked")
+        assert controller.state["discovery_scope"] == "site"
+        assert "重启" in controller.state["discovery_detail"]
+        assert config.read_bytes() == original.replace(b"ResolveScope = link", b"ResolveScope = site")
+
+        click()
+        assert checkbox.property("checked")
+        assert controller.state["discovery_scope"] == "link"
+        assert config.read_bytes() == original
+
+        config.unlink()
+        config.mkdir()
+        click()
+        assert checkbox.property("checked")
+        assert "无法保存" in controller.state["discovery_detail"]
+    finally:
+        window.close()
+
+
 @pytest.mark.parametrize("forward_before_connect", (False, True))
 def test_gui_keeps_preview_after_relay_error_and_closes(monkeypatch, forward_before_connect):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")

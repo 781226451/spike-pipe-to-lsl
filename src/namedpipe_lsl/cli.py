@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
 
         return gui_main(simulate=getattr(args, "simulate", False))
     except (ValueError, OSError, RuntimeError, ImportError) as exc:
-        print(f"namedpipe-lsl: {exc}", file=sys.stderr)
+        print(f"{parser.prog}: {exc}", file=sys.stderr)
         return 1
 
 

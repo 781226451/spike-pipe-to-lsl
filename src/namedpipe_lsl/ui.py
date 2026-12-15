@@ -1,10 +1,12 @@
 """Qt Quick entry point and the bridge from QML to an acquisition session."""
 
+import os
 import sys
+from configparser import ConfigParser, Error as ConfigError
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QIODevice, QObject, Property, QSaveFile, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
@@ -18,6 +20,38 @@ from .simulator import simulation_name
 from .transport import default_pipe_name
 
 HEATMAP_STOPS = ("#f3f6f8", "#cbdfe4", "#83adb9", "#4a778c", "#21445c")
+
+
+def _read_lsl_config(path: Path) -> tuple[str, ConfigParser]:
+    try:
+        contents = path.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        contents = ""
+    config = ConfigParser(interpolation=None, delimiters=("=",), comment_prefixes=(";",))
+    config.optionxform = str
+    config.read_string(contents, source=str(path))
+    return contents, config
+
+
+def _with_discovery_scope(contents: str, scope: str) -> str:
+    lines = contents.splitlines(keepends=True)
+    newline = "\r\n" if "\r\n" in contents else "\n"
+    entry = f"ResolveScope = {scope}{newline}"
+    for section, line in enumerate(lines):
+        if line.strip() == "[multicast]":
+            for index in range(section + 1, len(lines)):
+                option = lines[index].strip()
+                if option.startswith("["):
+                    break
+                if option.partition("=")[0].strip() == "ResolveScope":
+                    lines[index] = entry
+                    return "".join(lines)
+            if not line.endswith(("\r", "\n")):
+                lines[section] += newline
+            lines.insert(section + 1, entry)
+            return "".join(lines)
+    separator = newline if contents and not contents.endswith(("\r", "\n")) else ""
+    return f"{contents}{separator}[multicast]{newline}{entry}"
 
 
 class SpikeImageProvider(QQuickImageProvider):
@@ -65,12 +99,19 @@ class ViewerController(QObject):
         self.frame_version = 0
         self.relay_command_error = ""
         self.pipe_name = default_pipe_name()
+        self._lsl_config_path = Path.cwd() / "lsl_api.cfg"
         self._state = dict(busy=False, stopping=False, closing=False, forward=False,
                            can_edit_stream=True, can_toggle_forward=True, status="待连接", phase="idle",
-                           detail="", relay_detail="关闭", received="0", sent="0")
+                           detail="", relay_detail="关闭", received="0", sent="0",
+                           discovery_scope="", discovery_detail="")
         self._frame = dict(version=0, channel_count=0, ticks=[], fill=0, seconds=5, bin_ms=0, scale=20)
         self.timer = QTimer(self, interval=33)
         self.timer.timeout.connect(self.refresh)
+        try:
+            _, scope = self._discovery_config()
+            self._update_state(discovery_scope=scope)
+        except (OSError, ValueError, ConfigError) as exc:
+            self._update_state(discovery_detail=str(exc))
 
     @Property("QVariantMap", notify=stateChanged)
     def state(self):
@@ -99,6 +140,40 @@ class ViewerController(QObject):
         if updated != self._state:
             self._state = updated
             self.stateChanged.emit()
+
+    def _discovery_config(self) -> tuple[str, str]:
+        override = os.environ.get("LSLAPICFG")
+        if override:
+            path = Path(override)
+            if path.is_file() and path.resolve() != self._lsl_config_path.resolve():
+                raise ValueError("发现范围由 LSLAPICFG 指向的配置文件管理。")
+        if not self._lsl_config_path.is_file():
+            home_config = Path(os.environ.get("HOME") or Path.home()) / "lsl_api" / "lsl_api.cfg"
+            if home_config.is_file() or Path("/etc/lsl_api/lsl_api.cfg").is_file():
+                raise ValueError("发现范围由外部 lsl_api.cfg 管理。")
+        contents, config = _read_lsl_config(self._lsl_config_path)
+        addresses = config.get("multicast", "AddressesOverride", fallback="{}")
+        if addresses.strip("{} \t") or config.getint("multicast", "TTLOverride", fallback=-1) >= 0:
+            raise ValueError("当前配置自定义了发现地址或 TTL，请在 lsl_api.cfg 中调整。")
+        return contents, config.get("multicast", "ResolveScope", fallback="site") or "site"
+
+    @Slot(str)
+    def setDiscoveryScope(self, scope: str) -> None:
+        if scope not in ("link", "site") or self._state["closing"]:
+            return
+        try:
+            contents, current = self._discovery_config()
+            if scope == current:
+                return
+            data = _with_discovery_scope(contents, scope).encode("utf-8")
+            output = QSaveFile(str(self._lsl_config_path))
+            if (not output.open(QIODevice.OpenModeFlag.WriteOnly)
+                    or output.write(data) != len(data) or not output.commit()):
+                raise OSError(output.errorString())
+        except (OSError, ValueError, ConfigError) as exc:
+            self._update_state(discovery_detail=f"无法保存发现范围。{exc}")
+            return
+        self._update_state(discovery_scope=scope, discovery_detail="重启查看器后生效。")
 
     @Slot(bool, str, str, float, bool, str, str)
     def start(self, simulated: bool, pipe_name: str, protocol: str, bin_ms: float,

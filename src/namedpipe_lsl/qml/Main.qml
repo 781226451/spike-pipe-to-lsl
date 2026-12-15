@@ -20,7 +20,7 @@ ApplicationWindow {
     height: 700
     minimumWidth: 820
     minimumHeight: 570
-    title: "Named Pipe → LSL"
+    title: "Spike 计数监视器"
     color: "#10171d"
     palette.windowText: ink
     palette.text: ink
@@ -343,6 +343,31 @@ ApplicationWindow {
                                         }
                                     }
                                 }
+                            }
+                            CheckBox {
+                                objectName: "localDiscoveryCheck"
+                                readonly property string scope: window.viewState.discovery_scope
+                                readonly property int savedCheckState: {
+                                    if (scope === "link")
+                                        return Qt.Checked
+                                    return scope === "site" || scope === "" ? Qt.Unchecked : Qt.PartiallyChecked
+                                }
+                                text: "仅同一子网自动发现"
+                                enabled: scope !== "" && !window.viewState.closing
+                                topPadding: 2
+                                bottomPadding: 2
+                                checkState: savedCheckState
+                                nextCheckState: function() {
+                                    window.backend.setDiscoveryScope(checkState === Qt.Checked ? "site" : "link")
+                                    return savedCheckState
+                                }
+                            }
+                            FieldLabel {
+                                objectName: "discoveryScopeDetail"
+                                Layout.fillWidth: true
+                                text: window.viewState.discovery_detail
+                                visible: text.length > 0
+                                wrapMode: Text.Wrap
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true

@@ -2,7 +2,7 @@
 setlocal
 pushd "%~dp0"
 if errorlevel 1 (
-    echo Could not open the namedpipe-lsl directory.
+    echo Could not open the spike-pipe-to-lsl directory.
     pause
     exit /b 1
 )
@@ -15,7 +15,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-uv.exe run --locked namedpipe-lsl gui %*
+uv.exe run --locked spike-pipe-to-lsl gui %*
 set "viewer_exit_code=%ERRORLEVEL%"
 popd
 if not "%viewer_exit_code%"=="0" (
